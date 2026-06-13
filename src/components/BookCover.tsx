@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import { Book, coverFor } from '@/lib/books';
@@ -14,8 +15,9 @@ type Props = {
 };
 
 /**
- * Typographic placeholder cover — solid deterministic color + serif title, matching
- * the mockup. (Real cover-image extraction from EPUBs is a follow-up.)
+ * Book cover. Shows the real EPUB cover image once one has been extracted; otherwise
+ * falls back to a typographic placeholder — solid deterministic color + serif title,
+ * matching the mockup. Both keep the same size, rounding, shadow, and progress overlay.
  */
 export function BookCover({
   book,
@@ -30,6 +32,30 @@ export function BookCover({
   const h = height ?? Math.round(width * 1.5);
   const pad = Math.max(10, Math.round(width * 0.14));
   const tSize = titleSize ?? Math.max(10, Math.round(width * 0.16));
+
+  const progressBar =
+    showProgress && book.progress > 0 ? (
+      <View style={[styles.progress, { width: `${Math.min(100, book.progress)}%` }]} />
+    ) : null;
+
+  if (book.coverUri) {
+    return (
+      <View
+        style={[
+          styles.cover,
+          { width, height: h, borderRadius: radius, backgroundColor: palette.bg },
+          style,
+        ]}>
+        <Image
+          source={{ uri: book.coverUri }}
+          style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+          contentFit="cover"
+          transition={150}
+        />
+        {progressBar}
+      </View>
+    );
+  }
 
   return (
     <View
@@ -55,9 +81,7 @@ export function BookCover({
         {book.author}
       </Text>
 
-      {showProgress && book.progress > 0 ? (
-        <View style={[styles.progress, { width: `${Math.min(100, book.progress)}%` }]} />
-      ) : null}
+      {progressBar}
     </View>
   );
 }

@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { CoverExtractor } from '@/components/CoverExtractor';
 import { LibraryProvider } from '@/lib/library-store';
 
 SplashScreen.preventAutoHideAsync();
@@ -42,6 +43,7 @@ export default function RootLayout() {
             options={{ presentation: 'fullScreenModal', animation: 'fade' }}
           />
         </Stack>
+        <CoverExtractor />
       </LibraryProvider>
     </GestureHandlerRootView>
   );

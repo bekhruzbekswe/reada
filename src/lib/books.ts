@@ -7,6 +7,11 @@ export type Book = {
   genre: string;
   /** file:// uri of the .epub copied into app storage */
   fileUri: string;
+  /** file:// uri of the extracted cover image, if the EPUB had one */
+  coverUri?: string;
+  /** Cover extraction has been attempted (cover found or not) — stops endless retries
+   *  on books that genuinely have no cover image. */
+  coverChecked?: boolean;
   /** 0–100 whole-book reading progress (current location across the entire book) */
   progress: number;
   /** epub.js CFI of the last-read location, if any */

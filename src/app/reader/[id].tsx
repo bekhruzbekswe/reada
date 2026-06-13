@@ -81,8 +81,8 @@ function ReaderScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { getBook, setProgress, markFinished, markOpened, readerPrefs, setReaderPrefs } = useLibrary();
-  const { changeTheme, changeFontSize, goNext, goPrevious, goToLocation, injectJavascript } = useReader();
+  const { getBook, setProgress, markFinished, markOpened, recordCover, readerPrefs, setReaderPrefs } = useLibrary();
+  const { changeTheme, changeFontSize, goNext, goPrevious, goToLocation, injectJavascript, getMeta } = useReader();
 
   const book = getBook(id);
 
@@ -139,6 +139,15 @@ function ReaderScreen() {
     if (book) markOpened(book.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book?.id]);
+
+  // Opportunistic cover capture: the reader already extracts the cover, so if this book
+  // doesn't have one saved yet, persist it the moment meta arrives (getMeta's identity
+  // changes when meta updates). Cover only — don't rewrite a title the user is reading.
+  useEffect(() => {
+    if (!book || book.coverUri) return;
+    const cover = getMeta()?.cover;
+    if (typeof cover === 'string' && cover) void recordCover(book.id, cover);
+  }, [getMeta, book, recordCover]);
 
   // Load the cached location table before the reader mounts (it's only read at mount time).
   // Cache hit → the table is ready immediately and navigation works at once. Cache miss → a

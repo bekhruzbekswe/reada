@@ -10,6 +10,7 @@ import {
   ReaderPrefs,
   saveBooks,
   saveReaderPrefs,
+  writeCoverImage,
 } from './storage';
 import { FontSize, ReaderTheme } from '@/theme/tokens';
 
@@ -25,6 +26,19 @@ type LibraryContextValue = {
   /** Force-mark a book finished (e.g. the reader reached the last page). */
   markFinished: (id: string) => void;
   markOpened: (id: string) => void;
+  /**
+   * Record the result of cover/metadata extraction. `dataUrl` is the reader's
+   * `getMeta().cover` (or null when no cover). When `meta` is supplied and the book is a
+   * fresh import (its author is still the `Imported` placeholder), the placeholder title
+   * and author are upgraded to the EPUB's real values. Always marks the book cover-checked.
+   */
+  recordCover: (
+    id: string,
+    dataUrl: string | null,
+    meta?: { title?: string; author?: string }
+  ) => Promise<void>;
+  /** First book still awaiting cover extraction — drives the hidden CoverExtractor. */
+  pendingCoverBook: Book | undefined;
   readerPrefs: ReaderPrefs;
   setReaderPrefs: (prefs: ReaderPrefs) => void;
 };
@@ -124,6 +138,45 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const recordCover = useCallback(
+    async (id: string, dataUrl: string | null, meta?: { title?: string; author?: string }) => {
+      // Write the image to disk first (async) so the state update is synchronous + clean.
+      const coverUri = dataUrl ? await writeCoverImage(id, dataUrl) : null;
+      setBooks((prev) => {
+        let changed = false;
+        const next = prev.map((b) => {
+          if (b.id !== id) return b;
+          // A fresh user import still carries the `Imported` author placeholder; that's our
+          // cue to adopt the EPUB's real title/author. The curated sample (real author) and
+          // already-upgraded books keep their metadata.
+          const isPlaceholder = b.author === 'Imported';
+          const title = meta?.title && isPlaceholder ? meta.title : b.title;
+          const author = meta?.author && isPlaceholder ? meta.author : b.author;
+          const updated: Book = {
+            ...b,
+            coverUri: coverUri ?? b.coverUri,
+            coverChecked: true,
+            title,
+            author,
+          };
+          if (
+            b.coverUri === updated.coverUri &&
+            b.coverChecked === updated.coverChecked &&
+            b.title === updated.title &&
+            b.author === updated.author
+          ) {
+            return b; // nothing changed — skip the write
+          }
+          changed = true;
+          return updated;
+        });
+        if (changed) void saveBooks(next);
+        return next;
+      });
+    },
+    []
+  );
+
   const setReaderPrefs = useCallback((prefs: ReaderPrefs) => {
     setReaderPrefsState(prefs);
     void saveReaderPrefs(prefs);
@@ -138,6 +191,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     )[0];
   }, [books]);
 
+  // One at a time: the hidden extractor processes this book, marks it cover-checked, then
+  // the next pending book surfaces here. Idle (undefined) once every book is checked.
+  const pendingCoverBook = useMemo(
+    () => books.find((b) => !b.coverUri && !b.coverChecked),
+    [books]
+  );
+
   const value = useMemo<LibraryContextValue>(
     () => ({
       books,
@@ -149,10 +209,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       setProgress,
       markFinished,
       markOpened,
+      recordCover,
+      pendingCoverBook,
       readerPrefs,
       setReaderPrefs,
     }),
-    [books, loading, currentBook, getBook, importBook, removeBook, setProgress, markFinished, markOpened, readerPrefs, setReaderPrefs]
+    [books, loading, currentBook, getBook, importBook, removeBook, setProgress, markFinished, markOpened, recordCover, pendingCoverBook, readerPrefs, setReaderPrefs]
   );
 
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;

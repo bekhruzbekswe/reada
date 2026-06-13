@@ -77,6 +77,37 @@ export async function deleteBookFile(book: Book): Promise<void> {
   } catch {
     // ignore — file may already be gone
   }
+  if (book.coverUri) {
+    try {
+      await FS.deleteAsync(book.coverUri, { idempotent: true });
+    } catch {
+      // ignore — cover may already be gone
+    }
+  }
+}
+
+const COVER_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+};
+
+/**
+ * Persist a cover image (a `data:image/…;base64,…` URL, as produced by the reader's
+ * `getMeta().cover`) to disk and return its file:// uri. Returns null when the input
+ * isn't an image data URL (e.g. empty / no cover), so callers can mark "checked, no cover".
+ */
+export async function writeCoverImage(id: string, dataUrl: string): Promise<string | null> {
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s.exec(dataUrl ?? '');
+  if (!match) return null;
+  const ext = COVER_EXT[match[1].toLowerCase()] ?? 'jpg';
+  await ensureBooksDir();
+  const fileUri = `${BOOKS_DIR}${id}.cover.${ext}`;
+  await FS.writeAsStringAsync(fileUri, match[2], { encoding: FS.EncodingType.Base64 });
+  return fileUri;
 }
 
 /**
