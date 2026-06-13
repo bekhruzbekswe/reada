@@ -1,5 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { useRouter } from 'expo-router';
+import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,48 +11,43 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { IconCheck, IconUpload } from '@/components/icons';
+import { IconCheck, IconUpload, IconX } from '@/components/icons';
 import { BigTitle } from '@/components/ui';
 import { titleFromFilename } from '@/lib/books';
 import { useLibrary } from '@/lib/library-store';
 import { Colors, Fonts, Radii, Screen } from '@/theme/tokens';
 
 type Stage = 'idle' | 'importing';
-type Toast = { title: string; bookId: string };
+type Result =
+  | { type: 'success'; title: string }
+  | { type: 'error'; title: string; message: string }
+  | null;
 
 export default function AddBookScreen() {
   const { importBook } = useLibrary();
-  const router = useRouter();
 
   const [stage, setStage] = useState<Stage>('idle');
   const [pct, setPct] = useState(0);
   const [name, setName] = useState('');
-  const [toast, setToast] = useState<Toast | null>(null);
+  const [result, setResult] = useState<Result>(null);
 
-  const toastY = useRef(new Animated.Value(-120)).current;
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Entrance for the result card. Driven from an effect (after the card is mounted) so the
+  // native animation attaches cleanly — the old absolute toast started its slide-in before
+  // mounting and got stuck off-screen, which is why it never appeared.
+  const appear = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!result) return;
+    appear.setValue(0);
+    Animated.spring(appear, { toValue: 1, useNativeDriver: true, friction: 8, tension: 80 }).start();
+  }, [result, appear]);
 
   useEffect(
     () => () => {
       if (tickRef.current) clearInterval(tickRef.current);
-      if (toastTimer.current) clearTimeout(toastTimer.current);
     },
     []
-  );
-
-  const showToast = useCallback(
-    (next: Toast) => {
-      setToast(next);
-      Animated.spring(toastY, { toValue: 0, useNativeDriver: true, friction: 9 }).start();
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-      toastTimer.current = setTimeout(() => {
-        Animated.timing(toastY, { toValue: -120, duration: 220, useNativeDriver: true }).start(() =>
-          setToast(null)
-        );
-      }, 4000);
-    },
-    [toastY]
   );
 
   const pickFile = useCallback(async () => {
@@ -64,6 +59,7 @@ export default function AddBookScreen() {
 
     const asset = res.assets[0];
     const title = titleFromFilename(asset.name ?? 'Imported Book');
+    setResult(null);
     setName(title);
     setStage('importing');
     setPct(0);
@@ -77,31 +73,35 @@ export default function AddBookScreen() {
       setPct(progress);
     }, 110);
 
-    let book;
     try {
-      book = await importPromise;
+      const book = await importPromise;
+      if (tickRef.current) clearInterval(tickRef.current);
+      setPct(100);
+      setTimeout(() => {
+        setStage('idle');
+        setPct(0);
+        setResult({ type: 'success', title: book.title });
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }, 240);
     } catch {
       if (tickRef.current) clearInterval(tickRef.current);
       setStage('idle');
-      return;
-    }
-
-    if (tickRef.current) clearInterval(tickRef.current);
-    setPct(100);
-    setTimeout(() => {
-      setStage('idle');
       setPct(0);
-      showToast({ title: book!.title, bookId: book!.id });
-    }, 260);
-  }, [importBook, showToast]);
+      setResult({
+        type: 'error',
+        title,
+        message: 'We couldn’t import this file. Make sure it’s a valid EPUB.',
+      });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    }
+  }, [importBook]);
 
-  const openAdded = useCallback(() => {
-    if (!toast) return;
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    const bookId = toast.bookId;
-    setToast(null);
-    router.push({ pathname: '/reader/[id]', params: { id: bookId } });
-  }, [toast, router]);
+  const dismiss = useCallback(() => setResult(null), []);
+
+  const cardAnim = {
+    opacity: appear.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
+    transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+  };
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
@@ -109,52 +109,79 @@ export default function AddBookScreen() {
         <BigTitle style={{ marginTop: 8 }}>Add Book</BigTitle>
 
         <View style={styles.hero}>
-          <Text style={styles.encourage}>
-            Bring the books you love into one calm, beautiful place.
-          </Text>
+          <View style={styles.anchor}>
+            {/* Floating result — absolutely positioned above the drag area, so showing or
+                hiding it never moves the drop zone or the text below it. */}
+            {stage === 'idle' && result ? (
+              <Animated.View style={[styles.notif, cardAnim]} pointerEvents="box-none">
+                <View
+                  style={[
+                    styles.card,
+                    result.type === 'success' ? styles.cardSuccess : styles.cardError,
+                  ]}>
+                  <View
+                    style={[
+                      styles.cardBadge,
+                      { backgroundColor: result.type === 'success' ? Colors.accent : Colors.signoutText },
+                    ]}>
+                    {result.type === 'success' ? (
+                      <IconCheck size={16} color="#fff" />
+                    ) : (
+                      <IconX size={15} color="#fff" />
+                    )}
+                  </View>
 
-          {stage === 'idle' ? (
-            <Pressable onPress={pickFile} style={styles.dropZone}>
-              <View style={styles.iconCircle}>
-                <IconUpload size={28} color={Colors.accent} />
-              </View>
-              <Text style={styles.dropTitle}>Choose a file to import</Text>
-              <Text style={styles.dropHint}>Drag a file here, or tap to browse</Text>
-            </Pressable>
-          ) : (
-            <View style={styles.importingBox}>
-              <View style={styles.miniCover}>
-                <ActivityIndicator color="#eafff5" />
-              </View>
-              <Text numberOfLines={1} style={styles.importingTitle}>
-                Importing “{name}”
-              </Text>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${pct}%` }]} />
-              </View>
-              <Text style={styles.importingHint}>{Math.round(pct)}% · preparing your book</Text>
-            </View>
-          )}
-        </View>
-      </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.cardTitle}>
+                      {result.type === 'success' ? 'Added to your Library' : 'Couldn’t add that book'}
+                    </Text>
+                    <Text numberOfLines={2} style={styles.cardSub}>
+                      {result.type === 'success' ? result.title : result.message}
+                    </Text>
+                  </View>
 
-      {/* Notification banner */}
-      {toast ? (
-        <Animated.View style={[styles.toast, { transform: [{ translateY: toastY }] }]}>
-          <View style={styles.toastCheck}>
-            <IconCheck size={16} color="#fff" />
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.toastTitle}>Added to your Library</Text>
-            <Text numberOfLines={1} style={styles.toastBook}>
-              {toast.title}
+                  {result.type === 'error' ? (
+                    <Pressable onPress={pickFile} style={[styles.cardCta, styles.cardCtaError]}>
+                      <Text style={styles.cardCtaText}>Retry</Text>
+                    </Pressable>
+                  ) : null}
+
+                  <Pressable onPress={dismiss} hitSlop={10} style={styles.cardClose}>
+                    <IconX size={14} color={Colors.grayLight} strokeWidth={2.2} />
+                  </Pressable>
+                </View>
+              </Animated.View>
+            ) : null}
+
+            {stage === 'idle' ? (
+              <Pressable onPress={pickFile} style={styles.dropZone}>
+                <View style={styles.iconCircle}>
+                  <IconUpload size={28} color={Colors.accent} />
+                </View>
+                <Text style={styles.dropTitle}>Choose a file to import</Text>
+                <Text style={styles.dropHint}>Drag a file here, or tap to browse</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.importingBox}>
+                <View style={styles.miniCover}>
+                  <ActivityIndicator color="#eafff5" />
+                </View>
+                <Text numberOfLines={1} style={styles.importingTitle}>
+                  Importing “{name}”
+                </Text>
+                <View style={styles.progressTrack}>
+                  <View style={[styles.progressFill, { width: `${pct}%` }]} />
+                </View>
+                <Text style={styles.importingHint}>{Math.round(pct)}% · preparing your book</Text>
+              </View>
+            )}
+
+            <Text style={styles.encourage}>
+              Bring the books you love into one calm, beautiful place.
             </Text>
           </View>
-          <Pressable onPress={openAdded} style={styles.toastChip}>
-            <Text style={styles.toastChipText}>Read</Text>
-          </Pressable>
-        </Animated.View>
-      ) : null}
+        </View>
+      </View>
     </SafeAreaView>
   );
 }
@@ -162,13 +189,17 @@ export default function AddBookScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.white },
   content: { flex: 1, paddingHorizontal: Screen.padX, paddingTop: 6 },
-  hero: { flex: 1, justifyContent: 'center', paddingBottom: 60 },
+  hero: { flex: 1, justifyContent: 'center' },
+  // Wraps the drag area + text so the floating notification can anchor above it.
+  anchor: { position: 'relative' },
+  // Floating notification slot: pinned just above the drag area, out of the layout flow.
+  notif: { position: 'absolute', left: 0, right: 0, bottom: '100%', paddingBottom: 14 },
   encourage: {
     fontFamily: Fonts.serif,
     fontSize: 19,
     lineHeight: 28,
     color: Colors.inkSoft,
-    marginBottom: 22,
+    marginTop: 18,
     paddingHorizontal: 6,
   },
   dropZone: {
@@ -220,38 +251,39 @@ const styles = StyleSheet.create({
   },
   progressFill: { height: '100%', borderRadius: 4, backgroundColor: Colors.accent },
   importingHint: { fontSize: 13, color: Colors.grayLight, marginTop: 9 },
-  toast: {
-    position: 'absolute',
-    top: 56,
-    left: Screen.padX,
-    right: Screen.padX,
+  card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#fff',
-    borderRadius: Radii.md,
-    padding: 14,
+    paddingVertical: 14,
+    paddingLeft: 14,
+    paddingRight: 12,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.16,
-    shadowRadius: 24,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    elevation: 3,
   },
-  toastCheck: {
+  cardSuccess: { backgroundColor: '#f1faf5', borderColor: '#d6efe1' },
+  cardError: { backgroundColor: '#fdf0ee', borderColor: '#f6d7d2' },
+  cardBadge: {
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  toastTitle: { fontSize: 14, fontWeight: '600', color: Colors.ink },
-  toastBook: { fontSize: 13, color: Colors.gray, marginTop: 1 },
-  toastChip: {
+  cardTitle: { fontSize: 14, fontWeight: '600', color: Colors.ink },
+  cardSub: { fontSize: 13, color: Colors.gray, marginTop: 1 },
+  cardCta: {
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: Radii.pill,
     backgroundColor: Colors.accent,
   },
-  toastChipText: { color: '#fff', fontWeight: '600', fontSize: 13 },
+  cardCtaError: { backgroundColor: Colors.signoutText },
+  cardCtaText: { color: '#fff', fontWeight: '600', fontSize: 13 },
+  cardClose: { padding: 2 },
 });

@@ -68,6 +68,16 @@ export function IconCheck({ size = 18, color = '#fff', strokeWidth = 3 }: IconPr
   );
 }
 
+/** Close / error — an X. */
+export function IconX({ size = 18, color = '#fff', strokeWidth = 2.6 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Line x1="6" y1="6" x2="18" y2="18" />
+      <Line x1="18" y1="6" x2="6" y2="18" />
+    </Svg>
+  );
+}
+
 /** Add Book — upload arrow into tray. */
 export function IconUpload({ size = 28, color = '#1f8a5b', strokeWidth = 2 }: IconProps) {
   return (
