@@ -7,7 +7,7 @@ import { BookCover } from '@/components/BookCover';
 import { BigTitle } from '@/components/ui';
 import { Book } from '@/lib/books';
 import { useLibrary } from '@/lib/library-store';
-import { Colors, Fonts, Radii, Screen } from '@/theme/tokens';
+import { Colors, Radii, Screen } from '@/theme/tokens';
 
 const FILTERS = ['All', 'Books', 'Audiobooks'] as const;
 const GAP = 18;

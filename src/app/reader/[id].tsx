@@ -275,11 +275,6 @@ function ReaderScreen() {
     };
   }, [armFade]);
 
-  const revealChrome = useCallback(() => {
-    setShowChrome(true);
-    armFade();
-  }, [armFade]);
-
   const toggleChrome = useCallback(() => {
     setShowType(false);
     setShowChrome((s) => {

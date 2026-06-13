@@ -12,7 +12,7 @@ import {
   saveReaderPrefs,
   writeCoverImage,
 } from './storage';
-import { FontSize, ReaderTheme } from '@/theme/tokens';
+import { FontSize } from '@/theme/tokens';
 
 type LibraryContextValue = {
   books: Book[];
@@ -64,12 +64,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
-  }, []);
-
-  // Persist whenever the book list changes (after initial load).
-  const persist = useCallback((next: Book[]) => {
-    setBooks(next);
-    void saveBooks(next);
   }, []);
 
   const importBook = useCallback(

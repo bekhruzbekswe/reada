@@ -15,7 +15,7 @@ import { IconChevronRight, IconSearch } from '@/components/icons';
 import { BigTitle } from '@/components/ui';
 import { Book } from '@/lib/books';
 import { useLibrary } from '@/lib/library-store';
-import { Colors, Fonts, Radii, Screen } from '@/theme/tokens';
+import { Colors, Fonts, Screen } from '@/theme/tokens';
 
 const GENRES = [
   { name: 'Classics', color: '#3a4452' },
