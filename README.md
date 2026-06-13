@@ -1,56 +1,73 @@
-# Welcome to your Expo app 👋
+# Reada
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A minimalist, Apple Books–inspired **EPUB reader**, built with Expo (**SDK 54**) and
+designed to run in **Expo Go** during development. iOS-first, cross-platform.
 
-## Get started
+> Pinned to **SDK 54** because that's the version the App Store **Expo Go** currently
+> runs. Don't upgrade to SDK 55/56 until Expo Go supports it, or the app won't open
+> on your phone. (`npx expo-doctor` checks alignment.)
 
-1. Install dependencies
+> Why EPUB and not PDF? EPUB is *reflowable* — text re-lays-out to your font size,
+> line spacing, and theme (light / sepia / dark), which is the real "Apple Books"
+> reading experience. PDF is fixed-layout (zoom/pan only) and is intentionally not
+> supported. Convert PDF/Word to EPUB on desktop with [Calibre](https://calibre-ebook.com)
+> first, then import the EPUB.
 
+## Run it in Expo Go (iOS)
+
+1. Install **Expo Go** from the App Store on your iPhone.
+2. In this folder:
    ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
+   npm install        # first time only
    npx expo start
    ```
+3. Scan the QR code in the terminal with the iPhone Camera app → it opens in Expo Go.
+   (Phone and computer must be on the same Wi‑Fi. If that fails, run
+   `npx expo start --tunnel`.)
 
-In the output, you'll find options to open the app in a
+Android works too (scan the QR with the Expo Go app). Web is `npx expo start --web`.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Using the app
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+- The library starts with one bundled sample book (Moby-Dick) so you can read immediately.
+- **Add Book** tab → tap the drop zone → pick an `.epub` from Files/iCloud. It's copied
+  into the app and added to your library.
+- Tap any book to read. In the reader: tap **left/right** edges to turn pages, tap the
+  **center** to toggle the bars, and tap **aA** for font size + Light/Sepia/Dark. The
+  bars auto-hide after a few seconds; your place and display settings are remembered.
 
-## Get a fresh project
+### Getting books in
+- Already have EPUBs? Import them directly.
+- Have PDFs or Word docs? Convert them to EPUB on your Mac with **Calibre** (free):
+  add the file → *Convert books* → output format **EPUB** → save, then import.
 
-When you're ready, run:
+## Project structure
 
-```bash
-npm run reset-project
+```
+src/
+  app/                 Expo Router routes
+    (tabs)/            Reading Now · Library · Search · Add Book (+ Profile, hidden)
+    reader/[id].tsx    the reading view (epub.js in a WebView + custom chrome)
+  components/          BookCover, TabBar, icons, ui
+  lib/                 books model, AsyncStorage, library store, sample EPUB,
+                       useFileSystem (the EPUB file-system adapter)
+  theme/tokens.ts      design tokens (colors, type, spacing)
+design/                the original mockup + design chat (source of truth)
+openspec/              specs / change proposals (spec-driven workflow)
+scripts/make-sample-epub.sh   regenerates the bundled sample EPUB
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## How this project is built (for future sessions)
 
-### Other setup steps
+- Read **AGENTS.md** first — it's the project brief (stack, the Expo Go constraint,
+  the EPUB reader gotcha, design tokens, screen list).
+- We use **OpenSpec** (`openspec/`). The current change is `add-reada-mvp`. Run
+  `npx openspec list` / `npx openspec show add-reada-mvp` to see specs and tasks.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Notes / known follow-ups
 
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- Covers are typographic placeholders (deterministic color + serif title); real
+  cover-image extraction from EPUB metadata is a follow-up.
+- Profile photo is a placeholder banner (no photo picker yet).
+- `Audiobooks` filter is present but inert (no audiobook support in v1).
+- All fonts weights of Newsreader are bundled today; could be trimmed to the 5 used.

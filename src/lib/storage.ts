@@ -1,0 +1,90 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FS from 'expo-file-system/legacy';
+
+import { Book } from './books';
+import { SAMPLE_BOOK, SAMPLE_EPUB_BASE64 } from './sample-book';
+import type { ReaderTheme } from '@/theme/tokens';
+
+const BOOKS_KEY = 'reada:books:v1';
+const PREFS_KEY = 'reada:reader-prefs:v1';
+const BOOKS_DIR = `${FS.documentDirectory}books/`;
+
+async function ensureBooksDir(): Promise<void> {
+  const info = await FS.getInfoAsync(BOOKS_DIR);
+  if (!info.exists) await FS.makeDirectoryAsync(BOOKS_DIR, { intermediates: true });
+}
+
+/** Write the bundled sample EPUB to disk and return a seed Book. */
+async function writeSample(): Promise<Book> {
+  await ensureBooksDir();
+  const fileUri = `${BOOKS_DIR}${SAMPLE_BOOK.id}.epub`;
+  await FS.writeAsStringAsync(fileUri, SAMPLE_EPUB_BASE64, {
+    encoding: FS.EncodingType.Base64,
+  });
+  return {
+    id: SAMPLE_BOOK.id,
+    title: SAMPLE_BOOK.title,
+    author: SAMPLE_BOOK.author,
+    genre: SAMPLE_BOOK.genre,
+    fileUri,
+    progress: 0,
+    addedAt: Date.now(),
+  };
+}
+
+export async function loadBooks(): Promise<Book[]> {
+  const raw = await AsyncStorage.getItem(BOOKS_KEY);
+  if (raw) {
+    try {
+      return JSON.parse(raw) as Book[];
+    } catch {
+      // fall through to reseed on corrupt data
+    }
+  }
+  const seeded = [await writeSample()];
+  await saveBooks(seeded);
+  return seeded;
+}
+
+export async function saveBooks(books: Book[]): Promise<void> {
+  await AsyncStorage.setItem(BOOKS_KEY, JSON.stringify(books));
+}
+
+/** Copy a picked .epub into app storage and return a new Book (not yet persisted). */
+export async function copyEpubIntoLibrary(
+  srcUri: string,
+  meta: { title: string; author: string; genre?: string }
+): Promise<Book> {
+  await ensureBooksDir();
+  const id = `u${Date.now()}`;
+  const fileUri = `${BOOKS_DIR}${id}.epub`;
+  await FS.copyAsync({ from: srcUri, to: fileUri });
+  return {
+    id,
+    title: meta.title,
+    author: meta.author || 'Unknown',
+    genre: meta.genre || 'Imported',
+    fileUri,
+    progress: 0,
+    addedAt: Date.now(),
+  };
+}
+
+export async function deleteBookFile(book: Book): Promise<void> {
+  try {
+    await FS.deleteAsync(book.fileUri, { idempotent: true });
+  } catch {
+    // ignore — file may already be gone
+  }
+}
+
+export type ReaderPrefs = { theme: ReaderTheme; fontSize: number; lineSpacing: number };
+
+export async function loadReaderPrefs(): Promise<ReaderPrefs | null> {
+  const raw = await AsyncStorage.getItem(PREFS_KEY);
+  return raw ? (JSON.parse(raw) as ReaderPrefs) : null;
+}
+
+export async function saveReaderPrefs(prefs: ReaderPrefs): Promise<void> {
+  await AsyncStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+}
