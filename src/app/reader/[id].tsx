@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconChevronLeft } from '@/components/icons';
 import { useLibrary } from '@/lib/library-store';
+import { loadLocations, saveLocations } from '@/lib/storage';
 import { useFileSystem } from '@/lib/useFileSystem';
 import { FontSize, ReaderTheme, ReaderThemes } from '@/theme/tokens';
 
@@ -80,8 +81,8 @@ function ReaderScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { getBook, setProgress, markOpened, readerPrefs, setReaderPrefs } = useLibrary();
-  const { changeTheme, changeFontSize, goNext, goPrevious, injectJavascript } = useReader();
+  const { getBook, setProgress, markFinished, markOpened, readerPrefs, setReaderPrefs } = useLibrary();
+  const { changeTheme, changeFontSize, goNext, goPrevious, goToLocation, injectJavascript } = useReader();
 
   const book = getBook(id);
 
@@ -92,7 +93,15 @@ function ReaderScreen() {
   const [fontSize, setFontSize] = useState(readerPrefs.fontSize);
   const [lineSpacing, setLineSpacing] = useState(readerPrefs.lineSpacing);
   const [fontReady, setFontReady] = useState(false);
+  // Cached whole-book location table (epub.js). We load it before mounting <Reader> and pass
+  // it as `initialLocations` so the reader skips the slow generate() pass — which otherwise
+  // never finishes on large books and starves page navigation (next() stops relocating).
+  const [locs, setLocs] = useState<{ ready: boolean; value?: string }>({ ready: false });
   const [page, setPage] = useState({ current: 0, total: 0 });
+  // Cover the page while we settle the resume position (see the restore effect): epub.js
+  // lands a CFI a page or two off if it's displayed before the font/theme reflow, so we
+  // re-navigate after layout settles and only reveal once we're on the right page.
+  const [restoring, setRestoring] = useState(Boolean(book?.locationCfi));
   // Measured heights of the top/bottom chrome bars, so the text sits between them
   // and is never hidden behind a bar. Seeded with estimates to avoid a first-frame jump.
   const [bars, setBars] = useState({ top: insets.top + 46, bottom: insets.bottom + 56 });
@@ -106,16 +115,61 @@ function ReaderScreen() {
   const defaultThemeRef = useRef<Theme | null>(null);
   if (!defaultThemeRef.current) defaultThemeRef.current = buildTheme(readerPrefs.theme, readerPrefs.lineSpacing);
   const initialLocationRef = useRef(book?.locationCfi);
-  const lastSavedPct = useRef(-1);
+  // Restore gating. Saving is enabled — and the cover lifted — only once BOTH the resume snap
+  // has settled AND the whole-book location table is available. A freshly-imported book has to
+  // generate that table first, and while it does epub.js can't paginate (next() is a no-op),
+  // so reading would be silently lost; we hold the page covered until it's ready.
+  const savingEnabledRef = useRef(false);
+  const snapDoneRef = useRef(false);
+  const locationsReadyRef = useRef(false);
   const fontCssRef = useRef<string | null>(null);
   const fontInjectedRef = useRef(false);
 
   const t = ReaderThemes[theme];
 
+  // Enable saving + reveal the page once the resume snap and the location table are both ready.
+  const finishRestore = useCallback(() => {
+    if (savingEnabledRef.current) return;
+    if (!snapDoneRef.current || !locationsReadyRef.current) return;
+    savingEnabledRef.current = true;
+    setRestoring(false);
+  }, []);
+
   useEffect(() => {
     if (book) markOpened(book.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book?.id]);
+
+  // Load the cached location table before the reader mounts (it's only read at mount time).
+  // Cache hit → the table is ready immediately and navigation works at once. Cache miss → a
+  // cold open: cover the page while epub.js generates the table (see finishRestore gating).
+  useEffect(() => {
+    let alive = true;
+    loadLocations(id).then((value) => {
+      if (!alive) return;
+      if (value) {
+        locationsReadyRef.current = true;
+        finishRestore();
+      } else {
+        setRestoring(true);
+      }
+      setLocs({ ready: true, value: value ?? undefined });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [id, finishRestore]);
+
+  // Anti-stuck backstop: if the index never reports ready (corrupt book, etc.), reveal the
+  // page and enable saving anyway after a generous wait so the reader is never frozen.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      snapDoneRef.current = true;
+      locationsReadyRef.current = true;
+      finishRestore();
+    }, 30000);
+    return () => clearTimeout(timer);
+  }, [finishRestore]);
 
   // Load the app's bundled Newsreader TTFs as base64 (no extra bundle weight — these
   // assets already ship for the UI), to embed in the reader's WebView.
@@ -138,6 +192,8 @@ function ReaderScreen() {
         setFontReady(true);
       } catch {
         // Font embed is best-effort; the reader falls back to New York / Georgia.
+        // Still flag "ready" so the restore pipeline below isn't blocked on the font.
+        if (alive) setFontReady(true);
       }
     })();
     return () => {
@@ -153,9 +209,33 @@ function ReaderScreen() {
     injectJavascript(js);
   }, [injectJavascript]);
 
+  // Once the book is rendered and the font is loaded: embed the font, then resume to the
+  // exact saved page. epub.js paginates a CFI under whatever font/metrics are active when
+  // display() runs, so a CFI shown before our Newsreader @font-face reflows the text lands
+  // a page or two behind (a known epub.js bug). The fix is to re-navigate to the saved CFI
+  // *after* the reflow has settled; we re-issue it twice to ride out variable web-font
+  // application time, keep the page hidden until then, and only persist once we're settled.
   useEffect(() => {
-    if (ready && fontReady) injectFont();
-  }, [ready, fontReady, injectFont]);
+    if (!ready || !fontReady) return;
+    injectFont();
+    const cfi = initialLocationRef.current;
+    if (!cfi) {
+      snapDoneRef.current = true;
+      finishRestore();
+      return;
+    }
+    // Re-navigate to the saved CFI a few times as the font/theme reflow settles (a CFI shown
+    // before styles load lands a page early — known epub.js bug), then mark the snap done.
+    const timers = [250, 700].map((ms) => setTimeout(() => goToLocation(cfi), ms));
+    timers.push(
+      setTimeout(() => {
+        goToLocation(cfi);
+        snapDoneRef.current = true;
+        finishRestore();
+      }, 1150)
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [ready, fontReady, injectFont, goToLocation, finishRestore]);
 
   // Animate chrome opacity whenever visibility changes.
   useEffect(() => {
@@ -287,6 +367,7 @@ function ReaderScreen() {
   return (
     <View style={[styles.fill, { backgroundColor: t.bg }]}>
       <View style={{ position: 'absolute', top: contentTop, bottom: contentBottom, left: sideInset, right: sideInset }}>
+        {locs.ready ? (
         <Reader
           src={book.fileUri}
           fileSystem={useFileSystem}
@@ -296,22 +377,53 @@ function ReaderScreen() {
           enableSwipe={false}
           defaultTheme={defaultThemeRef.current!}
           initialLocation={initialLocationRef.current}
+          initialLocations={locs.value as unknown as string[] | undefined}
+          onLocationsReady={(_epubKey, locations) => {
+            // Fired only on a cold open (generation ran). Cache the table so the next open
+            // skips generation — which is what unblocks page navigation on big books — and
+            // mark the index ready so the cold-open cover lifts and saving begins.
+            const serialized = typeof locations === 'string' ? locations : JSON.stringify(locations);
+            void saveLocations(id, serialized);
+            locationsReadyRef.current = true;
+            finishRestore();
+          }}
           onReady={() => {
             setReady(true);
             changeFontSize(`${fontSize}px`);
             changeTheme(buildTheme(theme, lineSpacing));
           }}
-          onLocationChange={(_total, location, progress) => {
+          onLocationChange={(totalLocations, location, progress) => {
             const displayed = location?.start?.displayed;
             if (displayed) setPage({ current: displayed.page, total: displayed.total });
-            const pct = Math.max(0, Math.min(100, Math.round(progress > 1 ? progress : progress * 100)));
-            if (pct !== lastSavedPct.current) {
-              lastSavedPct.current = pct;
-              setProgress(book.id, pct, location?.start?.cfi);
-            }
+            const cfi = location?.start?.cfi ?? location?.end?.cfi;
+            // Ignore the relocations fired while we're still snapping to the resume point —
+            // they're transient and would drift the saved position backwards.
+            if (!savingEnabledRef.current) return;
+            // `progress` is a whole-book percent (0–100), trustworthy only once epub.js has
+            // built its location table (totalLocations > 0). Before then keep the stored
+            // percent so a resumed book isn't knocked back to 0%.
+            const pct =
+              totalLocations > 0
+                ? Math.max(0, Math.min(100, Math.round(progress)))
+                : getBook(id)?.progress ?? 0;
+            setProgress(id, pct, cfi);
           }}
+          onFinish={() => markFinished(id)}
         />
+        ) : null}
       </View>
+
+      {/* Cover the page until the resume snap settles and the index is ready. The book bg
+          makes a warm open read as a normal load; on a cold open (no cached index yet) we
+          show "Preparing book…" since generation can take a few seconds. It absorbs taps so
+          a page-turn can't fight the resume or be lost mid-generation; top chrome stays above. */}
+      {restoring ? (
+        <View style={[StyleSheet.absoluteFill, styles.cover, { backgroundColor: t.bg }]}>
+          {locs.ready && !locs.value ? (
+            <Text style={[styles.preparing, { color: t.sub }]}>Preparing book…</Text>
+          ) : null}
+        </View>
+      ) : null}
 
       {/* Tap zones: left = prev, center = toggle chrome, right = next */}
       <Pressable
@@ -360,7 +472,7 @@ function ReaderScreen() {
           <View style={[styles.trackFill, { width: progressW as `${number}%`, backgroundColor: t.sub }]} />
         </View>
         <Text style={[styles.pageLabel, { color: t.sub }]}>
-          {ready ? `Page ${page.current} of ${page.total} · ${pagesLeft} pages left in chapter` : 'Loading…'}
+          {ready && !restoring ? `Page ${page.current} of ${page.total} · ${pagesLeft} pages left in chapter` : 'Loading…'}
         </Text>
       </Animated.View>
 
@@ -417,6 +529,8 @@ function ReaderScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  cover: { zIndex: 5, alignItems: 'center', justifyContent: 'center' },
+  preparing: { fontSize: 14 },
   zone: { position: 'absolute', zIndex: 4 },
   topChrome: {
     position: 'absolute',

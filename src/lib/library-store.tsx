@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-import { Book } from './books';
+import { Book, FINISH_PCT } from './books';
 import {
   copyEpubIntoLibrary,
   deleteBookFile,
+  deleteLocations,
   loadBooks,
   loadReaderPrefs,
   ReaderPrefs,
@@ -21,6 +22,8 @@ type LibraryContextValue = {
   importBook: (srcUri: string, meta: { title: string; author: string }) => Promise<Book>;
   removeBook: (id: string) => Promise<void>;
   setProgress: (id: string, progress: number, locationCfi?: string) => void;
+  /** Force-mark a book finished (e.g. the reader reached the last page). */
+  markFinished: (id: string) => void;
   markOpened: (id: string) => void;
   readerPrefs: ReaderPrefs;
   setReaderPrefs: (prefs: ReaderPrefs) => void;
@@ -72,6 +75,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     setBooks((prev) => {
       const target = prev.find((b) => b.id === id);
       if (target) void deleteBookFile(target);
+      void deleteLocations(id);
       const next = prev.filter((b) => b.id !== id);
       void saveBooks(next);
       return next;
@@ -79,11 +83,35 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setProgress = useCallback((id: string, progress: number, locationCfi?: string) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(progress)));
     setBooks((prev) => {
-      const next = prev.map((b) =>
-        b.id === id ? { ...b, progress, locationCfi: locationCfi ?? b.locationCfi } : b
-      );
-      void saveBooks(next);
+      let changed = false;
+      const next = prev.map((b) => {
+        if (b.id !== id) return b;
+        const cfi = locationCfi ?? b.locationCfi;
+        // Finished is sticky: stamp it the first time we cross the threshold, never clear it.
+        const finishedAt = b.finishedAt ?? (clamped >= FINISH_PCT ? Date.now() : undefined);
+        if (b.progress === clamped && b.locationCfi === cfi && b.finishedAt === finishedAt) {
+          return b; // nothing actually changed — skip the write
+        }
+        changed = true;
+        return { ...b, progress: clamped, locationCfi: cfi, finishedAt };
+      });
+      if (changed) void saveBooks(next);
+      return next;
+    });
+  }, []);
+
+  const markFinished = useCallback((id: string) => {
+    setBooks((prev) => {
+      let changed = false;
+      const next = prev.map((b) => {
+        if (b.id !== id) return b;
+        if (b.progress === 100 && b.finishedAt != null) return b;
+        changed = true;
+        return { ...b, progress: 100, finishedAt: b.finishedAt ?? Date.now() };
+      });
+      if (changed) void saveBooks(next);
       return next;
     });
   }, []);
@@ -119,11 +147,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       importBook,
       removeBook,
       setProgress,
+      markFinished,
       markOpened,
       readerPrefs,
       setReaderPrefs,
     }),
-    [books, loading, currentBook, getBook, importBook, removeBook, setProgress, markOpened, readerPrefs, setReaderPrefs]
+    [books, loading, currentBook, getBook, importBook, removeBook, setProgress, markFinished, markOpened, readerPrefs, setReaderPrefs]
   );
 
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;

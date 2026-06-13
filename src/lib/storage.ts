@@ -7,6 +7,7 @@ import type { ReaderTheme } from '@/theme/tokens';
 
 const BOOKS_KEY = 'reada:books:v1';
 const PREFS_KEY = 'reada:reader-prefs:v1';
+const LOCATIONS_KEY = (id: string) => `reada:locations:v1:${id}`;
 const BOOKS_DIR = `${FS.documentDirectory}books/`;
 
 async function ensureBooksDir(): Promise<void> {
@@ -76,6 +77,25 @@ export async function deleteBookFile(book: Book): Promise<void> {
   } catch {
     // ignore — file may already be gone
   }
+}
+
+/**
+ * epub.js whole-book location table, cached per book. Generating it (`book.locations
+ * .generate`) loads every chapter and is slow on large books — and while it runs it starves
+ * page navigation. We generate once, cache the serialized table here, and feed it back via
+ * the reader's `initialLocations` so later opens skip generation entirely.
+ * The value is the raw string from `book.locations.save()` (a JSON array of CFIs).
+ */
+export async function loadLocations(id: string): Promise<string | null> {
+  return AsyncStorage.getItem(LOCATIONS_KEY(id));
+}
+
+export async function saveLocations(id: string, locations: string): Promise<void> {
+  await AsyncStorage.setItem(LOCATIONS_KEY(id), locations);
+}
+
+export async function deleteLocations(id: string): Promise<void> {
+  await AsyncStorage.removeItem(LOCATIONS_KEY(id));
 }
 
 export type ReaderPrefs = { theme: ReaderTheme; fontSize: number; lineSpacing: number };

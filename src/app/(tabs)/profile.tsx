@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { isFinished, isReading } from '@/lib/books';
 import { useLibrary } from '@/lib/library-store';
 import { Colors, Radii, Screen } from '@/theme/tokens';
 
@@ -12,8 +13,8 @@ export default function ProfileScreen() {
   const { books } = useLibrary();
 
   const total = books.length;
-  const finished = books.filter((b) => b.progress >= 99).length;
-  const reading = books.filter((b) => b.progress > 0 && b.progress < 99).length;
+  const finished = books.filter(isFinished).length;
+  const reading = books.filter(isReading).length;
   const goalPct = Math.min(100, Math.round((finished / GOAL) * 100));
 
   return (
