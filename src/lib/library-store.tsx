@@ -22,6 +22,8 @@ type LibraryContextValue = {
   getBook: (id: string) => Book | undefined;
   importBook: (srcUri: string, meta: { title: string; author: string }) => Promise<Book>;
   removeBook: (id: string) => Promise<void>;
+  /** Delete several books at once — files, locations cache, and records — in one update. */
+  removeBooks: (ids: string[]) => Promise<void>;
   setProgress: (id: string, progress: number, locationCfi?: string) => void;
   /** Force-mark a book finished (e.g. the reader reached the last page). */
   markFinished: (id: string) => void;
@@ -85,6 +87,21 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       if (target) void deleteBookFile(target);
       void deleteLocations(id);
       const next = prev.filter((b) => b.id !== id);
+      void saveBooks(next);
+      return next;
+    });
+  }, []);
+
+  const removeBooks = useCallback(async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    setBooks((prev) => {
+      for (const book of prev) {
+        if (!idSet.has(book.id)) continue;
+        void deleteBookFile(book);
+        void deleteLocations(book.id);
+      }
+      const next = prev.filter((b) => !idSet.has(b.id));
       void saveBooks(next);
       return next;
     });
@@ -200,6 +217,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       getBook,
       importBook,
       removeBook,
+      removeBooks,
       setProgress,
       markFinished,
       markOpened,
@@ -208,7 +226,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       readerPrefs,
       setReaderPrefs,
     }),
-    [books, loading, currentBook, getBook, importBook, removeBook, setProgress, markFinished, markOpened, recordCover, pendingCoverBook, readerPrefs, setReaderPrefs]
+    [books, loading, currentBook, getBook, importBook, removeBook, removeBooks, setProgress, markFinished, markOpened, recordCover, pendingCoverBook, readerPrefs, setReaderPrefs]
   );
 
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;

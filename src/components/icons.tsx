@@ -1,4 +1,4 @@
-import Svg, { Circle, Line, Polyline, Rect } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 
 type IconProps = { size?: number; color?: string; strokeWidth?: number };
 
@@ -74,6 +74,19 @@ export function IconX({ size = 18, color = '#fff', strokeWidth = 2.6 }: IconProp
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <Line x1="6" y1="6" x2="18" y2="18" />
       <Line x1="18" y1="6" x2="6" y2="18" />
+    </Svg>
+  );
+}
+
+/** Delete — trash can with lid. */
+export function IconTrash({ size = 22, color = '#ee1c0b', strokeWidth = 1.9 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Polyline points="3 6 5 6 21 6" />
+      <Path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <Path d="M10 11v6" />
+      <Path d="M14 11v6" />
+      <Path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" />
     </Svg>
   );
 }
