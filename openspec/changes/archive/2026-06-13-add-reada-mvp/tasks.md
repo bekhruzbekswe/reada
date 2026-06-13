@@ -33,4 +33,4 @@
 - [x] `tsc --noEmit` clean
 - [x] `npx expo export --platform ios` bundles with no errors (1571 modules on SDK 54)
 - [x] README: how to run in Expo Go on iOS
-- [ ] On-device smoke test in Expo Go (owner to confirm — reading, import, themes)
+- [x] On-device smoke test in Expo Go (owner confirmed — reading, import, themes work)
