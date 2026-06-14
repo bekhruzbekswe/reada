@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } fr
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BookCover } from '@/components/BookCover';
-import { IconCheck, IconTrash } from '@/components/icons';
+import { IconCheck, IconTrash, IconX } from '@/components/icons';
 import { BigTitle, ConfirmDialog } from '@/components/ui';
 import { Book } from '@/lib/books';
 import { useLibrary } from '@/lib/library-store';
@@ -79,11 +79,6 @@ export default function LibraryScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <View style={styles.titleRow}>
           <BigTitle style={{ marginTop: 8 }}>{selecting ? `${selectedCount} Selected` : 'Library'}</BigTitle>
-          {selecting ? (
-            <Pressable onPress={exitSelecting} hitSlop={10} style={styles.cancel}>
-              <Text style={styles.cancelText}>Cancel</Text>
-            </Pressable>
-          ) : null}
         </View>
 
         <View style={styles.filtersRow}>
@@ -98,6 +93,7 @@ export default function LibraryScreen() {
                 <Pressable
                   key={f}
                   onPress={() => setFilter(f)}
+                  hitSlop={{ top: 6, bottom: 6 }}
                   style={[styles.chip, { backgroundColor: active ? Colors.accent : Colors.field }]}>
                   <Text style={[styles.chipText, { color: active ? '#fff' : Colors.chipFg }]}>{f}</Text>
                 </Pressable>
@@ -106,16 +102,21 @@ export default function LibraryScreen() {
           </ScrollView>
 
           {selecting ? (
-            <Pressable
-              onPress={() => selectedCount > 0 && setConfirming(true)}
-              disabled={selectedCount === 0}
-              hitSlop={10}
-              style={[styles.trash, selectedCount === 0 && styles.trashDisabled]}>
-              <IconTrash
-                size={22}
-                color={selectedCount === 0 ? Colors.grayFaint : Colors.signoutText}
-              />
-            </Pressable>
+            <>
+              <Pressable onPress={exitSelecting} hitSlop={10} style={styles.cancelBtn}>
+                <IconX size={22} color={Colors.chipFg} strokeWidth={2.4} />
+              </Pressable>
+              <Pressable
+                onPress={() => selectedCount > 0 && setConfirming(true)}
+                disabled={selectedCount === 0}
+                hitSlop={10}
+                style={[styles.trash, selectedCount === 0 && styles.trashDisabled]}>
+                <IconTrash
+                  size={24}
+                  color={selectedCount === 0 ? Colors.grayFaint : Colors.signoutText}
+                />
+              </Pressable>
+            </>
           ) : null}
         </View>
 
@@ -142,7 +143,7 @@ export default function LibraryScreen() {
                       {isSelected ? <IconCheck size={15} color="#fff" strokeWidth={3} /> : null}
                     </View>
                   ) : null}
-                  <Text numberOfLines={2} style={styles.bookTitle}>
+                  <Text numberOfLines={1} style={styles.bookTitle}>
                     {b.title}
                   </Text>
                   <Text numberOfLines={1} style={styles.bookAuthor}>
@@ -173,17 +174,26 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.white },
   content: { paddingHorizontal: Screen.padX, paddingTop: 6, paddingBottom: 30 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  cancel: { marginTop: 8, paddingVertical: 4, paddingLeft: 12 },
-  cancelText: { fontSize: 16.5, fontWeight: '600', color: Colors.accent },
-  filtersRow: { flexDirection: 'row', alignItems: 'center', marginTop: 18, marginBottom: 4 },
+  // Fixed height so adding the ✕/trash buttons in selection mode doesn't grow the row
+  // (and shift the grid) — the chips alone are shorter than the buttons.
+  filtersRow: { flexDirection: 'row', alignItems: 'center', minHeight: 42, marginTop: 18, marginBottom: 4 },
+  cancelBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    marginLeft: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.field,
+  },
   filters: { flex: 1, marginHorizontal: -Screen.padX },
   filtersContent: { paddingHorizontal: Screen.padX, gap: 9 },
-  chip: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: Radii.pill },
-  chipText: { fontSize: 13.5, fontWeight: '500' },
+  chip: { paddingVertical: 11, paddingHorizontal: 16, borderRadius: Radii.pill },
+  chipText: { fontSize: 15.5, fontWeight: '500' },
   trash: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     marginLeft: 8,
     alignItems: 'center',
     justifyContent: 'center',

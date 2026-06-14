@@ -94,7 +94,7 @@ entered by long-pressing a book. Selection mode SHALL exist only on the Library 
 - **THEN** the reader opens that book at its saved location (unchanged from before)
 
 #### Scenario: Cancel leaves selection mode
-- **WHEN** the user taps the Cancel control in the title row
+- **WHEN** the user taps the Cancel (✕) control on the filter row, just left of the trash
 - **THEN** selection mode ends, all selections clear, and tapping a book opens the reader
   again
 

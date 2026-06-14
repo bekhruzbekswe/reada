@@ -119,7 +119,7 @@ export default function ReadingNowScreen() {
               {upNext.map((b) => (
                 <Pressable key={b.id} onPress={() => open(b)} style={{ width: 116 }}>
                   <BookCover book={b} width={116} height={174} radius={9} titleSize={18} />
-                  <Text numberOfLines={2} style={styles.shelfTitle}>
+                  <Text numberOfLines={1} style={styles.shelfTitle}>
                     {b.title}
                   </Text>
                   <Text numberOfLines={1} style={styles.shelfAuthor}>
