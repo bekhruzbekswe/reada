@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { Book, FINISH_PCT } from './books';
+import { NetworkBook } from './gutendex';
 import {
   copyEpubIntoLibrary,
   deleteBookFile,
   deleteLocations,
+  downloadEpubIntoLibrary,
   loadBooks,
   loadReaderPrefs,
   ReaderPrefs,
@@ -21,6 +23,16 @@ type LibraryContextValue = {
   currentBook: Book | undefined;
   getBook: (id: string) => Book | undefined;
   importBook: (srcUri: string, meta: { title: string; author: string }) => Promise<Book>;
+  /**
+   * Download a Project Gutenberg result into the library (same destination as imports).
+   * `genre` (the tapped genre tile, when the user is browsing one) becomes the book's genre;
+   * a plain title/author search passes none and the book falls back to a generic label.
+   */
+  downloadBook: (
+    net: NetworkBook,
+    onProgress?: (frac: number) => void,
+    genre?: string
+  ) => Promise<Book>;
   removeBook: (id: string) => Promise<void>;
   /** Delete several books at once — files, locations cache, and records — in one update. */
   removeBooks: (ids: string[]) => Promise<void>;
@@ -72,6 +84,25 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     async (srcUri: string, meta: { title: string; author: string }) => {
       const book = await copyEpubIntoLibrary(srcUri, meta);
       setBooks((prev) => {
+        const next = [book, ...prev];
+        void saveBooks(next);
+        return next;
+      });
+      return book;
+    },
+    []
+  );
+
+  const downloadBook = useCallback(
+    async (net: NetworkBook, onProgress?: (frac: number) => void, genre?: string) => {
+      const book = await downloadEpubIntoLibrary(
+        net.epubUrl,
+        { id: net.id, title: net.title, author: net.author, genre },
+        onProgress
+      );
+      setBooks((prev) => {
+        // Guard against a double-tap racing two downloads of the same id.
+        if (prev.some((b) => b.id === book.id)) return prev;
         const next = [book, ...prev];
         void saveBooks(next);
         return next;
@@ -216,6 +247,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       currentBook,
       getBook,
       importBook,
+      downloadBook,
       removeBook,
       removeBooks,
       setProgress,
@@ -226,7 +258,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       readerPrefs,
       setReaderPrefs,
     }),
-    [books, loading, currentBook, getBook, importBook, removeBook, removeBooks, setProgress, markFinished, markOpened, recordCover, pendingCoverBook, readerPrefs, setReaderPrefs]
+    [books, loading, currentBook, getBook, importBook, downloadBook, removeBook, removeBooks, setProgress, markFinished, markOpened, recordCover, pendingCoverBook, readerPrefs, setReaderPrefs]
   );
 
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;

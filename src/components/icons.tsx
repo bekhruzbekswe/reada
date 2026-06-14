@@ -101,3 +101,14 @@ export function IconUpload({ size = 28, color = '#1f8a5b', strokeWidth = 2 }: Ic
     </Svg>
   );
 }
+
+/** Download — arrow into tray (inverse of IconUpload). */
+export function IconDownload({ size = 22, color = '#1f8a5b', strokeWidth = 2 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Line x1="12" y1="3" x2="12" y2="15" />
+      <Polyline points="7 10 12 15 17 10" />
+      <Line x1="5" y1="20" x2="19" y2="20" />
+    </Svg>
+  );
+}

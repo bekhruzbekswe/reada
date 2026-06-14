@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FS from 'expo-file-system/legacy';
 
 import { Book } from './books';
+import { log } from './log';
 import { SAMPLE_BOOK, SAMPLE_EPUB_BASE64 } from './sample-book';
 import type { ReaderTheme } from '@/theme/tokens';
 
@@ -65,6 +66,56 @@ export async function copyEpubIntoLibrary(
     title: meta.title,
     author: meta.author || 'Unknown',
     genre: meta.genre || 'Imported',
+    fileUri,
+    progress: 0,
+    addedAt: Date.now(),
+  };
+}
+
+/**
+ * Download a remote `.epub` (e.g. a Project Gutenberg URL) into app storage and return a new
+ * Book (not yet persisted). `meta.id` is the stable network id (`g<gutenbergId>`), reused as
+ * the on-disk filename. `onProgress` receives 0–1 while bytes arrive (when the server reports
+ * a size). Uses `createDownloadResumable` from `expo-file-system/legacy` — the default
+ * `expo-file-system` export removed it on SDK 54+ (see AGENTS.md gotcha).
+ */
+export async function downloadEpubIntoLibrary(
+  url: string,
+  meta: { id: string; title: string; author: string; genre?: string },
+  onProgress?: (frac: number) => void
+): Promise<Book> {
+  await ensureBooksDir();
+  const fileUri = `${BOOKS_DIR}${meta.id}.epub`;
+  log('download', 'GET', url);
+  let lastLoggedPct = -1;
+  const task = FS.createDownloadResumable(url, fileUri, {}, (p) => {
+    const total = p.totalBytesExpectedToWrite;
+    if (total > 0) {
+      const frac = p.totalBytesWritten / total;
+      onProgress?.(frac);
+      const pct = Math.floor(frac * 100);
+      if (pct >= lastLoggedPct + 25) {
+        lastLoggedPct = pct;
+        log('download', `${pct}% (${p.totalBytesWritten}/${total} bytes)`);
+      }
+    }
+  });
+  const result = await task.downloadAsync();
+  if (!result || result.status < 200 || result.status >= 300) {
+    log('download', `failed status=${result?.status ?? 'none'} — cleaning up`);
+    try {
+      await FS.deleteAsync(fileUri, { idempotent: true });
+    } catch {
+      // ignore — best-effort cleanup of a partial file
+    }
+    throw new Error(`Download failed (${result?.status ?? 'no response'})`);
+  }
+  log('download', `complete status=${result.status} → ${fileUri}`);
+  return {
+    id: meta.id,
+    title: meta.title,
+    author: meta.author || 'Unknown',
+    genre: meta.genre || 'Gutenberg',
     fileUri,
     progress: 0,
     addedAt: Date.now(),

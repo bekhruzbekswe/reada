@@ -3,7 +3,6 @@ import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   Pressable,
   StyleSheet,
   Text,
@@ -11,7 +10,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { IconCheck, IconUpload, IconX } from '@/components/icons';
+import { IconUpload } from '@/components/icons';
+import { Toast } from '@/components/Toast';
 import { BigTitle } from '@/components/ui';
 import { titleFromFilename } from '@/lib/books';
 import { useLibrary } from '@/lib/library-store';
@@ -32,16 +32,6 @@ export default function AddBookScreen() {
   const [result, setResult] = useState<Result>(null);
 
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // Entrance for the result card. Driven from an effect (after the card is mounted) so the
-  // native animation attaches cleanly — the old absolute toast started its slide-in before
-  // mounting and got stuck off-screen, which is why it never appeared.
-  const appear = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!result) return;
-    appear.setValue(0);
-    Animated.spring(appear, { toValue: 1, useNativeDriver: true, friction: 8, tension: 80 }).start();
-  }, [result, appear]);
 
   useEffect(
     () => () => {
@@ -98,11 +88,6 @@ export default function AddBookScreen() {
 
   const dismiss = useCallback(() => setResult(null), []);
 
-  const cardAnim = {
-    opacity: appear.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
-    transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
-  };
-
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.content}>
@@ -113,44 +98,14 @@ export default function AddBookScreen() {
             {/* Floating result — absolutely positioned above the drag area, so showing or
                 hiding it never moves the drop zone or the text below it. */}
             {stage === 'idle' && result ? (
-              <Animated.View style={[styles.notif, cardAnim]} pointerEvents="box-none">
-                <View
-                  style={[
-                    styles.card,
-                    result.type === 'success' ? styles.cardSuccess : styles.cardError,
-                  ]}>
-                  <View
-                    style={[
-                      styles.cardBadge,
-                      { backgroundColor: result.type === 'success' ? Colors.accent : Colors.signoutText },
-                    ]}>
-                    {result.type === 'success' ? (
-                      <IconCheck size={16} color="#fff" />
-                    ) : (
-                      <IconX size={15} color="#fff" />
-                    )}
-                  </View>
-
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.cardTitle}>
-                      {result.type === 'success' ? 'Added to your Library' : 'Couldn’t add that book'}
-                    </Text>
-                    <Text numberOfLines={2} style={styles.cardSub}>
-                      {result.type === 'success' ? result.title : result.message}
-                    </Text>
-                  </View>
-
-                  {result.type === 'error' ? (
-                    <Pressable onPress={pickFile} style={[styles.cardCta, styles.cardCtaError]}>
-                      <Text style={styles.cardCtaText}>Retry</Text>
-                    </Pressable>
-                  ) : null}
-
-                  <Pressable onPress={dismiss} hitSlop={10} style={styles.cardClose}>
-                    <IconX size={14} color={Colors.grayLight} strokeWidth={2.2} />
-                  </Pressable>
-                </View>
-              </Animated.View>
+              <Toast
+                style={styles.notif}
+                variant={result.type}
+                title={result.type === 'success' ? 'Added to your Library' : 'Couldn’t add that book'}
+                message={result.type === 'success' ? result.title : result.message}
+                action={result.type === 'error' ? { label: 'Retry', onPress: pickFile } : undefined}
+                onDismiss={dismiss}
+              />
             ) : null}
 
             {stage === 'idle' ? (
@@ -251,39 +206,4 @@ const styles = StyleSheet.create({
   },
   progressFill: { height: '100%', borderRadius: 4, backgroundColor: Colors.accent },
   importingHint: { fontSize: 13, color: Colors.grayLight, marginTop: 9 },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    paddingLeft: 14,
-    paddingRight: 12,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.06,
-    shadowRadius: 16,
-    elevation: 3,
-  },
-  cardSuccess: { backgroundColor: '#f1faf5', borderColor: '#d6efe1' },
-  cardError: { backgroundColor: '#fdf0ee', borderColor: '#f6d7d2' },
-  cardBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: { fontSize: 14, fontWeight: '600', color: Colors.ink },
-  cardSub: { fontSize: 13, color: Colors.gray, marginTop: 1 },
-  cardCta: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.accent,
-  },
-  cardCtaError: { backgroundColor: Colors.signoutText },
-  cardCtaText: { color: '#fff', fontWeight: '600', fontSize: 13 },
-  cardClose: { padding: 2 },
 });
